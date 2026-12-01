@@ -1,0 +1,13 @@
+{
+  "projectId": "73257490",
+  "functions": {
+    "create-invitation": {
+      "hasChanged": false,
+      "hash": "3eded33501c4f2e3619f74540b5d7fca0a1230895ea9c27a5b86df7764a0595d"
+    },
+    "publish-candidate-report": {
+      "hasChanged": false,
+      "hash": "c22cda7fb7df7cc74a3590398d3f35eb17c20e2953b93778cefd5c047c363a37"
+    }
+  }
+}
