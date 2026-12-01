@@ -2,7 +2,6 @@ import type React from "react";
 import {
   Activity,
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   BriefcaseBusiness,
   Check,
@@ -17,11 +16,9 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
   Users,
-  WandSparkles,
 } from "lucide-react";
 import { scoreAssessment, type Answers } from "../lib/assessment";
 import {
@@ -198,7 +195,7 @@ export function Home({
                   {stat.caption}
                 </div>
                 <div className="mt-4 flex items-center gap-1 text-[11px] font-semibold text-[#529066]">
-                  <ArrowUpRight size={13} /> Tableau mis à jour
+                  Tableau mis à jour
                 </div>
               </div>
             ))}
@@ -303,7 +300,7 @@ export function Home({
             <div className="relative z-10 grid items-center gap-7 md:grid-cols-[1fr_auto]">
               <div className="max-w-[550px]">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/80">
-                  <Sparkles size={13} /> VOTRE ESPACE ENTREPRENEURIAL
+                  VOTRE ESPACE ENTREPRENEURIAL
                 </div>
                 <h2 className="mt-5 font-display text-[27px] font-extrabold leading-tight tracking-[-.035em] sm:text-[34px]">
                   Votre projet avance
@@ -886,12 +883,21 @@ export function Results({
   swot,
   adminFeedback,
   onContinue,
+  publishedReports,
+  onOpenReport,
 }: {
   score: ReturnType<typeof scoreAssessment>;
   progress: number;
   swot: Swot;
   adminFeedback: string | null;
   onContinue: () => void;
+  publishedReports: Array<{
+    id: string;
+    completed_at: string | null;
+    started_at: string;
+    result: { score?: number } | null;
+  }>;
+  onOpenReport: (assessmentId: string) => void;
 }) {
   return (
     <>
@@ -1018,6 +1024,51 @@ export function Results({
           </button>
         </section>
       )}
+      <section className="panel mt-5 p-6 sm:p-7">
+        <span className="eyebrow">VOS RETOURS DE COACHING</span>
+        <h2 className="panel-title">Rapports de vos évaluations</h2>
+        <p className="mt-2 text-sm leading-6 text-[#839087]">
+          Retrouvez les retours complets et plans d’action partagés par votre
+          coach pour chaque passation.
+        </p>
+        {publishedReports.length ? (
+          <div className="mt-4 divide-y divide-[#e8ece6] dark:divide-white/10">
+            {publishedReports.map((report, index) => (
+              <article
+                key={report.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0"
+              >
+                <div>
+                  <p className="m-0 text-sm font-bold">
+                    Passation {publishedReports.length - index}
+                  </p>
+                  <p className="m-0 mt-1 text-xs text-[#839087]">
+                    {new Intl.DateTimeFormat("fr-FR", {
+                      dateStyle: "long",
+                    }).format(
+                      new Date(report.completed_at || report.started_at),
+                    )}
+                    {typeof report.result?.score === "number"
+                      ? ` · ${report.result.score}%`
+                      : ""}
+                  </p>
+                </div>
+                <button
+                  onClick={() => onOpenReport(report.id)}
+                  className="secondary-button"
+                >
+                  <ArrowRight size={15} />
+                  Consulter le rapport
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-4 rounded-xl bg-[#f5f7f3] px-4 py-3 text-sm text-[#78857c] dark:bg-white/[.035] dark:text-[#aab7ad]">
+            Aucun rapport de coach n’a encore été publié.
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -1052,10 +1103,10 @@ export function ModelBuilder({
               <Download size={15} /> Exporter en PDF
             </button>
             <div className="flex items-center gap-2 text-xs text-[#8b968e]">
-            <span
-              className={`h-2 w-2 rounded-full ${saving ? "animate-pulse bg-[#e89b56]" : "bg-[#63a978]"}`}
-            />
-            {saving ? "Enregistrement…" : "Enregistré"}
+              <span
+                className={`h-2 w-2 rounded-full ${saving ? "animate-pulse bg-[#e89b56]" : "bg-[#63a978]"}`}
+              />
+              {saving ? "Enregistrement…" : "Enregistré"}
             </div>
           </div>
         }
@@ -1084,7 +1135,6 @@ export function ModelBuilder({
               avec le temps.
             </p>
           </div>
-          <WandSparkles size={19} className="hidden text-[#c8e4b7] sm:block" />
         </div>
         <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-white/20">
           <div
@@ -1131,22 +1181,57 @@ export function ModelBuilder({
           );
         })}
       </div>
-      <article className="business-model-print" aria-label="Business model à exporter">
+      <article
+        className="business-model-print"
+        aria-label="Business model à exporter"
+      >
         <header className="business-model-print-header">
           <div>
             <p>MAKERA INSTITUTE · ESPACE ENTREPRENEURIAL</p>
             <h1>Business model</h1>
             <h2>{current.title || "Mon modèle économique"}</h2>
           </div>
-          <div className="business-model-print-mark">MAKERA<span>INSTITUTE</span></div>
+          <div className="business-model-print-mark">
+            MAKERA<span>INSTITUTE</span>
+          </div>
         </header>
-        <p className="business-model-print-date">Document de travail · Exporté le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date())}</p>
+        <p className="business-model-print-date">
+          Document de travail · Exporté le{" "}
+          {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(
+            new Date(),
+          )}
+        </p>
         <table>
-          <colgroup><col style={{ width: "5%" }} /><col style={{ width: "19%" }} /><col style={{ width: "28%" }} /><col style={{ width: "48%" }} /></colgroup>
-          <thead><tr><th>N°</th><th>Bloc</th><th>Question de réflexion</th><th>Éléments renseignés</th></tr></thead>
-          <tbody>{modelBlocks.map(([title, hint], index) => <tr key={title}><td>{String(index + 1).padStart(2, "0")}</td><th scope="row">{title}</th><td>{hint}</td><td className="business-model-print-answer">{current.data[String(index + 1)]?.trim() || "À compléter"}</td></tr>)}</tbody>
+          <colgroup>
+            <col style={{ width: "5%" }} />
+            <col style={{ width: "19%" }} />
+            <col style={{ width: "28%" }} />
+            <col style={{ width: "48%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>N°</th>
+              <th>Bloc</th>
+              <th>Question de réflexion</th>
+              <th>Éléments renseignés</th>
+            </tr>
+          </thead>
+          <tbody>
+            {modelBlocks.map(([title, hint], index) => (
+              <tr key={title}>
+                <td>{String(index + 1).padStart(2, "0")}</td>
+                <th scope="row">{title}</th>
+                <td>{hint}</td>
+                <td className="business-model-print-answer">
+                  {current.data[String(index + 1)]?.trim() || "À compléter"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
         </table>
-        <footer>Makera Institute · Niamey, Niger · Document de travail personnel</footer>
+        <footer>
+          Makera Institute · Niamey, Niger · Document de travail personnel
+        </footer>
       </article>
       <div className="mt-5 rounded-2xl border border-[#e7ece6] bg-white px-5 py-4 text-xs leading-5 text-[#849087] dark:border-white/10 dark:bg-white/[.03]">
         <Lightbulb size={16} className="mr-2 inline text-[#dc9856]" />

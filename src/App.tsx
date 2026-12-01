@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   Bell,
   BookOpen,
@@ -22,14 +21,10 @@ import {
   LayoutDashboard,
   LockKeyhole,
   LogOut,
-  Mail,
-  MapPin,
   Menu,
   Moon,
-  Phone,
   Send,
   ShieldCheck,
-  Sparkles,
   Sun,
   Users,
   X,
@@ -48,6 +43,8 @@ import {
   readExistingCandidateEmails,
   readAssessment,
   readCandidateDetails,
+  readPublishedCandidateReport,
+  publishCandidateReport,
   readTestAvailability,
   saveBusinessModel,
   saveCandidateEligibility,
@@ -65,11 +62,22 @@ import {
   type AssessmentActionPlan,
   type BusinessModel,
   type CandidateDetails,
+  type CandidateAssessment,
   type Note,
   type Profile,
 } from "./lib/backend";
 import { emptyAnswers, scoreAssessment, type Answers } from "./lib/assessment";
-import { candidateIdFromPath, isKnownPath, navigateTo, pageFromPath, pathForCandidate, pathForPage, type WorkspacePage } from "./lib/routes";
+import {
+  candidateIdFromPath,
+  isKnownPath,
+  navigateTo,
+  pageFromPath,
+  pathForCandidate,
+  pathForPage,
+  reportIdFromPath,
+  pathForReport,
+  type WorkspacePage,
+} from "./lib/routes";
 import NotFoundPage from "./pages/NotFoundPage";
 import { emptySwot, type Swot } from "./lib/assessment-data";
 import {
@@ -80,10 +88,18 @@ import {
   type CandidateImportRow,
 } from "./lib/candidate-import";
 import {
-  Home, ModelBuilder, Notes, People, Quiz, Results,
+  Home,
+  ModelBuilder,
+  Notes,
+  People,
+  Quiz,
+  Results,
   type CandidateRow,
 } from "./pages/WorkspacePages";
 const CandidateDetail = lazy(() => import("./CandidateDetail"));
+const CandidateReportViewer = lazy(
+  () => import("./pages/CandidateReportViewer"),
+);
 
 type Module = WorkspacePage;
 const moduleMeta: Record<
@@ -137,8 +153,12 @@ const initials = (name: string) =>
 
 export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [module, setModule] = useState<Module>(() => pageFromPath(window.location.pathname));
-  const [currentPath, setCurrentPath] = useState(() => window.location.pathname);
+  const [module, setModule] = useState<Module>(() =>
+    pageFromPath(window.location.pathname),
+  );
+  const [currentPath, setCurrentPath] = useState(
+    () => window.location.pathname,
+  );
   const [dark, setDark] = useState(
     () => localStorage.getItem("makera.theme") === "dark",
   );
@@ -170,6 +190,12 @@ export default function App() {
     useState<CandidateDetails | null>(null);
   const [candidateDetailLoading, setCandidateDetailLoading] = useState(false);
   const [candidateDetailError, setCandidateDetailError] = useState(false);
+  const [candidateReport, setCandidateReport] =
+    useState<CandidateDetails | null>(null);
+  const [candidateReportLoading, setCandidateReportLoading] = useState(false);
+  const [publishedReports, setPublishedReports] = useState<
+    CandidateAssessment[]
+  >([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [candidateImportOpen, setCandidateImportOpen] = useState(false);
   const [candidateExportBusy, setCandidateExportBusy] = useState(false);
@@ -262,6 +288,28 @@ export default function App() {
         notify("Impossible de charger vos données. Réessayez dans un instant."),
       );
   }, [profile, notify]);
+  useEffect(() => {
+    if (profile?.role !== "candidate") {
+      setPublishedReports([]);
+      return;
+    }
+    let active = true;
+    void readCandidateDetails(profile.id)
+      .then((details) => {
+        if (active)
+          setPublishedReports(
+            details.attempts.filter(
+              (item) => item.status === "completed" && item.published_at,
+            ),
+          );
+      })
+      .catch(() => {
+        if (active) setPublishedReports([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.role]);
   useEffect(
     () => () => {
       if (modelSaveTimer.current) window.clearTimeout(modelSaveTimer.current);
@@ -331,7 +379,9 @@ export default function App() {
     if (profile?.role !== "admin") return;
     void readTestAvailability()
       .then(setTestOpen)
-      .catch(() => notify("Impossible de vérifier la disponibilité du parcours."));
+      .catch(() =>
+        notify("Impossible de vérifier la disponibilité du parcours."),
+      );
   }, [profile, notify]);
   useEffect(() => {
     if (profile?.role !== "candidate") return;
@@ -353,8 +403,14 @@ export default function App() {
         String(form.get("password")),
       );
       setProfile(person);
-      setModule("home");
-      navigateTo(pathForPage("home"));
+      const reportPath =
+        person.role === "candidate" && activeReportId
+          ? pathForReport(activeReportId)
+          : pathForPage("home");
+      setModule(
+        person.role === "candidate" && activeReportId ? "results" : "home",
+      );
+      navigateTo(reportPath);
     } catch (err) {
       setLoginError(
         err instanceof Error
@@ -423,6 +479,29 @@ export default function App() {
     navigateTo(pathForCandidate(candidate.id));
   }
   const activeCandidateId = candidateIdFromPath(currentPath);
+  const activeReportId = reportIdFromPath(currentPath);
+  useEffect(() => {
+    if (profile?.role !== "candidate" || !activeReportId) {
+      setCandidateReport(null);
+      setCandidateReportLoading(false);
+      return;
+    }
+    let active = true;
+    setCandidateReportLoading(true);
+    void readPublishedCandidateReport(activeReportId, profile.id)
+      .then((details) => {
+        if (active) setCandidateReport(details);
+      })
+      .catch(() => {
+        if (active) setCandidateReport(null);
+      })
+      .finally(() => {
+        if (active) setCandidateReportLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.role, activeReportId]);
   useEffect(() => {
     if (profile?.role !== "admin" || !activeCandidateId) {
       if (!activeCandidateId) {
@@ -436,15 +515,21 @@ export default function App() {
     setCandidateDetailError(false);
     setCandidateDetailLoading(true);
     void readCandidateDetails(activeCandidateId)
-      .then((details) => { if (active) setCandidateDetail(details); })
+      .then((details) => {
+        if (active) setCandidateDetail(details);
+      })
       .catch(() => {
         if (!active) return;
         notify("Impossible de charger la fiche de ce candidat.");
         setCandidateDetail(null);
         setCandidateDetailError(true);
       })
-      .finally(() => { if (active) setCandidateDetailLoading(false); });
-    return () => { active = false; };
+      .finally(() => {
+        if (active) setCandidateDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [profile?.id, profile?.role, activeCandidateId, notify]);
   async function saveCandidateDate(candidateId: string, date: string | null) {
     const savedDate = await saveCandidateEligibility(candidateId, date);
@@ -466,7 +551,12 @@ export default function App() {
             ...current,
             attempts: current.attempts.map((attempt) =>
               attempt.id === assessmentId
-                ? { ...attempt, admin_feedback: feedback.trim() || null }
+                ? {
+                    ...attempt,
+                    admin_feedback: feedback.trim() || null,
+                    published_at: null,
+                    notification_sent_at: null,
+                  }
                 : attempt,
             ),
           }
@@ -474,19 +564,74 @@ export default function App() {
     );
     notify("Retour personnalisé enregistré.");
   }
-  async function saveCandidatePlan(assessmentId: string, actionPlan: AssessmentActionPlan) {
+  async function saveCandidatePlan(
+    assessmentId: string,
+    actionPlan: AssessmentActionPlan,
+  ) {
     await saveCandidateActionPlan(assessmentId, actionPlan);
-    setCandidateDetail((current) => current
-      ? { ...current, attempts: current.attempts.map((attempt) => attempt.id === assessmentId ? { ...attempt, action_plan: actionPlan } : attempt) }
-      : current,
+    setCandidateDetail((current) =>
+      current
+        ? {
+            ...current,
+            attempts: current.attempts.map((attempt) =>
+              attempt.id === assessmentId
+                ? {
+                    ...attempt,
+                    action_plan: actionPlan,
+                    has_action_plan: true,
+                    published_at: null,
+                    notification_sent_at: null,
+                  }
+                : attempt,
+            ),
+          }
+        : current,
     );
     notify("Plan d’action enregistré.");
+  }
+  async function publishAdminReport(
+    assessmentId: string,
+    forceNotification: boolean,
+  ) {
+    const response = await publishCandidateReport(
+      assessmentId,
+      forceNotification,
+    );
+    const publishedAt = new Date().toISOString();
+    setCandidateDetail((current) =>
+      current
+        ? {
+            ...current,
+            attempts: current.attempts.map((item) =>
+              item.id === assessmentId
+                ? {
+                    ...item,
+                    published_at: publishedAt,
+                    notification_sent_at: response.notified
+                      ? publishedAt
+                      : null,
+                  }
+                : item,
+            ),
+          }
+        : current,
+    );
+    notify(
+      response.notified
+        ? forceNotification
+          ? "E-mail de notification renvoyé."
+          : "Rapport publié et candidat notifié par e-mail."
+        : response.error || "Rapport publié. L’e-mail n’a pas été envoyé.",
+    );
   }
   async function addNote() {
     const note = { id: crypto.randomUUID(), title: "Nouvelle note", body: "" };
     try {
       const saved = await saveNote(profile!.id, note);
-      setNotes((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+      setNotes((current) => [
+        saved,
+        ...current.filter((item) => item.id !== saved.id),
+      ]);
       notify("Nouvelle note créée.");
     } catch {
       notify("La note n’a pas pu être créée.");
@@ -550,7 +695,9 @@ export default function App() {
     const previousTitle = document.title;
     document.title = `Business model - ${model?.title || "Makera"}`;
     window.print();
-    window.setTimeout(() => { document.title = previousTitle; }, 1000);
+    window.setTimeout(() => {
+      document.title = previousTitle;
+    }, 1000);
   }
   const score = useMemo(() => scoreAssessment(quizAnswers), [quizAnswers]);
   const answered = quizAnswers.flat().filter((a) => a !== null).length;
@@ -562,7 +709,9 @@ export default function App() {
         <SiteHeader />
         <div className="flex-1">
           <NotFoundPage
-            onHome={() => profile ? navigateTo(pathForPage("home")) : navigateTo("/")}
+            onHome={() =>
+              profile ? navigateTo(pathForPage("home")) : navigateTo("/")
+            }
             onBack={() => window.history.back()}
           />
         </div>
@@ -645,13 +794,20 @@ export default function App() {
   if (
     (!isAdmin && module === "people") ||
     (isAdmin && !["home", "people"].includes(module)) ||
-    (!isAdmin && module === "quiz" && assessmentReady && assessmentStatus !== "completed" && (!testOpen || !profile.authorized))
+    (!isAdmin &&
+      module === "quiz" &&
+      assessmentReady &&
+      assessmentStatus !== "completed" &&
+      (!testOpen || !profile.authorized))
   )
     return (
       <div className="flex min-h-screen flex-col bg-[#fafbf8] dark:bg-[#111a16]">
         <SiteHeader />
         <div className="flex-1">
-          <NotFoundPage onHome={() => navigate("home")} onBack={() => window.history.back()} />
+          <NotFoundPage
+            onHome={() => navigate("home")}
+            onBack={() => window.history.back()}
+          />
         </div>
         <SiteFooter />
       </div>
@@ -668,7 +824,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[#f7f8f5] text-[#203329] transition-colors dark:bg-[#111a16] dark:text-[#edf4ef]">
       <SiteHeader />
       <aside
-        className={`sidebar fixed inset-x-0 top-14 bottom-0 z-40 flex w-[252px] flex-col border-r border-[#e6ebe5] bg-white px-5 py-6 transition-transform dark:border-white/10 dark:bg-[#17221c] ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} lg:inset-y-14 lg:left-0 lg:right-auto lg:translate-x-0`}
+        className={`sidebar fixed inset-x-0 top-10 bottom-0 z-40 flex w-[252px] flex-col border-r border-[#e6ebe5] bg-white px-5 py-6 transition-transform dark:border-white/10 dark:bg-[#17221c] ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} lg:inset-y-10 lg:left-0 lg:right-auto lg:translate-x-0`}
       >
         <div className="mb-9 flex items-center justify-between px-2">
           <img
@@ -719,12 +875,10 @@ export default function App() {
         >
           <BookOpen size={18} />
           <span>Guide du parcours</span>
-          <ArrowUpRight size={14} className="ml-auto opacity-50" />
         </button>
         <div className="mt-auto">
           <div className="mb-5 rounded-2xl bg-[#f3f7f2] p-4 dark:bg-white/[.045]">
             <div className="mb-2 flex items-center gap-2 text-[#427451]">
-              <Sparkles size={15} />
               <span className="text-xs font-bold">Un pas à la fois</span>
             </div>
             <p className="m-0 text-xs leading-relaxed text-[#77857b] dark:text-[#a4b0a7]">
@@ -755,7 +909,7 @@ export default function App() {
         <button
           aria-label="Fermer le menu"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-x-0 top-14 bottom-0 z-30 bg-black/30 lg:hidden"
+          className="fixed inset-x-0 top-10 bottom-0 z-30 bg-black/30 lg:hidden"
         />
       )}
       <div className="flex-1 lg:pl-[252px]">
@@ -799,7 +953,10 @@ export default function App() {
             </div>
           </div>
         </header>
-        <main key={module} className="page-enter mx-auto max-w-[1440px] px-5 py-8 sm:px-8 sm:py-10 xl:px-11">
+        <main
+          key={module}
+          className="page-enter mx-auto max-w-[1440px] px-5 py-8 sm:px-8 sm:py-10 xl:px-11"
+        >
           {module === "home" && (
             <Home
               profile={profile}
@@ -852,15 +1009,35 @@ export default function App() {
               }}
             />
           )}
-          {module === "results" && (
-            <Results
-              score={completedScore}
-              progress={progress}
-              swot={quizSwot}
-              adminFeedback={adminFeedback}
-              onContinue={() => navigate("quiz")}
-            />
-          )}
+          {module === "results" &&
+            (activeReportId ? (
+              <Suspense
+                fallback={
+                  <div
+                    className="grid min-h-64 place-items-center"
+                    role="status"
+                  >
+                    Chargement du rapport…
+                  </div>
+                }
+              >
+                <CandidateReportViewer
+                  details={candidateReport}
+                  loading={candidateReportLoading}
+                  onBack={() => navigateTo(pathForPage("results"))}
+                />
+              </Suspense>
+            ) : (
+              <Results
+                score={completedScore}
+                progress={progress}
+                swot={quizSwot}
+                adminFeedback={adminFeedback}
+                onContinue={() => navigate("quiz")}
+                publishedReports={publishedReports}
+                onOpenReport={(id) => navigateTo(pathForReport(id))}
+              />
+            ))}
           {module === "model" && (
             <ModelBuilder
               model={model}
@@ -877,12 +1054,24 @@ export default function App() {
               onDelete={removeNote}
             />
           )}
-          {module === "people" && (
-            activeCandidateId ? (
+          {module === "people" &&
+            (activeCandidateId ? (
               candidateDetailError ? (
-                <NotFoundPage onHome={() => navigateTo(pathForPage("people"))} onBack={() => window.history.back()} />
+                <NotFoundPage
+                  onHome={() => navigateTo(pathForPage("people"))}
+                  onBack={() => window.history.back()}
+                />
               ) : (
-                <Suspense fallback={<div className="grid min-h-64 place-items-center" role="status">Chargement de la fiche…</div>}>
+                <Suspense
+                  fallback={
+                    <div
+                      className="grid min-h-64 place-items-center"
+                      role="status"
+                    >
+                      Chargement de la fiche…
+                    </div>
+                  }
+                >
                   <CandidateDetail
                     key={activeCandidateId}
                     details={candidateDetail}
@@ -891,25 +1080,27 @@ export default function App() {
                     onSaveEligibility={saveCandidateDate}
                     onSaveFeedback={saveCandidateComment}
                     onSaveActionPlan={saveCandidatePlan}
+                    onPublishReport={publishAdminReport}
                     coachName={profile.name}
                   />
                 </Suspense>
               )
-            ) : <People
-              candidates={adminCandidates}
-              totalCandidates={adminCandidateTotal}
-              page={adminPage}
-              onPageChange={setAdminPage}
-              onInvite={() => setInviteOpen(true)}
-              onImport={() => setCandidateImportOpen(true)}
-              onExport={exportCandidates}
-              exporting={candidateExportBusy}
-              testOpen={testOpen}
-              setTestOpen={toggleTestAvailability}
-              onToggle={toggleCandidate}
-              onOpenCandidate={openCandidateDetail}
-            />
-          )}
+            ) : (
+              <People
+                candidates={adminCandidates}
+                totalCandidates={adminCandidateTotal}
+                page={adminPage}
+                onPageChange={setAdminPage}
+                onInvite={() => setInviteOpen(true)}
+                onImport={() => setCandidateImportOpen(true)}
+                onExport={exportCandidates}
+                exporting={candidateExportBusy}
+                testOpen={testOpen}
+                setTestOpen={toggleTestAvailability}
+                onToggle={toggleCandidate}
+                onOpenCandidate={openCandidateDetail}
+              />
+            ))}
         </main>
       </div>
       {inviteOpen && (
@@ -991,27 +1182,16 @@ export default function App() {
 
 function SiteHeader() {
   return (
-    <header className="site-brand-bar relative z-50 h-14 shrink-0 bg-[#21563a] text-white shadow-sm">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-5 sm:px-8">
+    <header className="site-brand-bar relative z-50 h-10 shrink-0 text-white">
+      <div className="mx-auto flex h-full max-w-[1180px] items-center justify-end rounded-b-xl bg-[#21563a] px-5 shadow-sm sm:px-8">
         <a
           href="https://makerainstitute.org/"
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-3 rounded-lg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-white"
-          aria-label="Visiter le site de Makera Institute"
-        >
-          <img src="/assets/makera-logo.png" alt="" className="h-9 w-[76px] rounded-md bg-white px-1 object-contain" />
-          <span className="text-sm font-bold tracking-wide">Makera Institute</span>
-        </a>
-        <a
-          href="https://makerainstitute.org/"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-white/85 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <span className="hidden sm:inline">Visiter le site officiel</span>
           <span className="sm:hidden">Site officiel</span>
-          <ArrowUpRight size={15} aria-hidden="true" />
         </a>
       </div>
     </header>
@@ -1020,37 +1200,44 @@ function SiteHeader() {
 
 function SiteFooter({ className = "" }: { className?: string }) {
   return (
-    <footer className={`site-footer shrink-0 border-t border-[#e5eae4] bg-[#f0f4ef] text-[#405147] dark:border-white/10 dark:bg-[#151f19] dark:text-[#d4dfd6] ${className}`}>
+    <footer
+      className={`site-footer shrink-0 border-t border-[#e5eae4] bg-[#f0f4ef] text-[#405147] dark:border-white/10 dark:bg-[#151f19] dark:text-[#d4dfd6] ${className}`}
+    >
       <div className="mx-auto grid max-w-[1440px] gap-8 px-5 py-8 sm:px-8 md:grid-cols-[1.1fr_.9fr] md:gap-12 md:py-9">
         <section>
-          <a
-            href="https://makerainstitute.org/"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 text-sm font-extrabold text-[#245c3d] hover:underline dark:text-[#a9d5b4]"
-          >
-            Makera Institute <ArrowUpRight size={14} aria-hidden="true" />
-          </a>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-[#718078] dark:text-[#a5b2a8]">
-            Cabinet de conseil spécialisé dans la stratégie, la gouvernance et la gestion de projets pour l’économie sociale et solidaire au Niger.
+          <p className="m-0 max-w-xl text-sm leading-6 text-[#718078] dark:text-[#a5b2a8]">
+            Cabinet de conseil spécialisé dans la stratégie, la gouvernance et
+            la gestion de projets pour l’économie sociale et solidaire au Niger.
           </p>
         </section>
 
         <section aria-labelledby="makera-contact-title">
-          <h2 id="makera-contact-title" className="text-xs font-bold uppercase tracking-[.14em] text-[#53665a] dark:text-[#c4d2c7]">
+          <h2
+            id="makera-contact-title"
+            className="text-xs font-bold uppercase tracking-[.14em] text-[#53665a] dark:text-[#c4d2c7]"
+          >
             Contact
           </h2>
           <address className="mt-3 grid gap-3 not-italic text-sm text-[#718078] dark:text-[#a5b2a8]">
-            <div className="flex items-start gap-2.5">
-              <MapPin size={16} className="mt-0.5 shrink-0 text-[#367652] dark:text-[#8bc69a]" aria-hidden="true" />
-              <span>Quartier Bobiel, FK 160<br />Avenue Muhammad Buhari<br />Niamey, Niger</span>
+            <div>
+              <span>
+                Quartier Bobiel, FK 160
+                <br />
+                Avenue Muhammad Buhari
+                <br />
+                Niamey, Niger
+              </span>
             </div>
-            <a className="flex items-center gap-2.5 hover:text-[#267653] dark:hover:text-[#a9d5b4]" href="tel:+22796304848">
-              <Phone size={15} className="shrink-0 text-[#367652] dark:text-[#8bc69a]" aria-hidden="true" />
+            <a
+              className="hover:text-[#267653] dark:hover:text-[#a9d5b4]"
+              href="tel:+22796304848"
+            >
               +227 96 30 48 48
             </a>
-            <a className="flex items-center gap-2.5 hover:text-[#267653] dark:hover:text-[#a9d5b4]" href="mailto:contact@makerainstitute.org">
-              <Mail size={15} className="shrink-0 text-[#367652] dark:text-[#8bc69a]" aria-hidden="true" />
+            <a
+              className="hover:text-[#267653] dark:hover:text-[#a9d5b4]"
+              href="mailto:contact@makerainstitute.org"
+            >
               contact@makerainstitute.org
             </a>
           </address>
@@ -1060,10 +1247,34 @@ function SiteFooter({ className = "" }: { className?: string }) {
       <div className="border-t border-[#dfe6de] dark:border-white/10">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-5 py-4 text-xs text-[#87938a] dark:text-[#95a49a] sm:px-8 md:flex-row md:items-center md:justify-between">
           <p>© 2026 Makera Institute. Tous droits réservés.</p>
-          <nav aria-label="Informations légales" className="flex flex-wrap gap-x-5 gap-y-2">
-            <a href="https://makerainstitute.org/mentions-legales/#mentions" target="_blank" rel="noreferrer" className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]">Mentions légales</a>
-            <a href="https://makerainstitute.org/mentions-legales/#confidentialite" target="_blank" rel="noreferrer" className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]">Politique de confidentialité</a>
-            <a href="https://makerainstitute.org/mentions-legales/#conditions" target="_blank" rel="noreferrer" className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]">Conditions d’utilisation</a>
+          <nav
+            aria-label="Informations légales"
+            className="flex flex-wrap gap-x-5 gap-y-2"
+          >
+            <a
+              href="https://makerainstitute.org/mentions-legales/#mentions"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]"
+            >
+              Mentions légales
+            </a>
+            <a
+              href="https://makerainstitute.org/mentions-legales/#confidentialite"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]"
+            >
+              Politique de confidentialité
+            </a>
+            <a
+              href="https://makerainstitute.org/mentions-legales/#conditions"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#267653] hover:underline dark:hover:text-[#a9d5b4]"
+            >
+              Conditions d’utilisation
+            </a>
           </nav>
         </div>
       </div>
@@ -1140,9 +1351,6 @@ function Login({
           </button>
         </div>
         <div className="m-auto w-full max-w-[410px] py-10">
-          <div className="mb-7 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eaf3ec] text-[#267653] dark:bg-[#267653]/20 dark:text-[#87c79d]">
-            <Sparkles size={22} />
-          </div>
           <p className="eyebrow">VOTRE ESPACE MAKERA</p>
           <h1 className="mt-3 font-display text-[36px] font-extrabold leading-[1.14] tracking-[-.045em] text-[#203329] dark:text-[#eff5f0] sm:text-[42px]">
             Faites grandir
@@ -1329,7 +1537,6 @@ function Login({
                   Réflexion · Action · Progression
                 </div>
               </div>
-              <Sparkles size={17} className="ml-auto text-[#c5e6b6]" />
             </div>
           </div>
           <div className="flex items-center justify-between text-xs text-white/45">
@@ -1561,7 +1768,6 @@ function InviteModal({
             </div>
           )}
           <div className="flex items-center gap-2 rounded-xl bg-[#f5f8f4] p-3 text-[11px] leading-5 text-[#718078] dark:bg-white/5">
-            <Send size={15} className="shrink-0 text-[#4f8d5e]" />
             Le candidat recevra un lien sécurisé pour définir son mot de passe.
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -1610,7 +1816,9 @@ function CandidateImportModal({
   const [stopRequested, setStopRequested] = useState(false);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
-  const [results, setResults] = useState<Record<number, "sending" | "sent" | "failed">>({});
+  const [results, setResults] = useState<
+    Record<number, "sending" | "sent" | "failed">
+  >({});
   const [summary, setSummary] = useState("");
   const stopRef = useRef(false);
 
@@ -1621,7 +1829,10 @@ function CandidateImportModal({
         if (active) setExistingEmails(emails);
       })
       .catch(() => {
-        if (active) setExistingError("Les adresses déjà utilisées n’ont pas pu être vérifiées.");
+        if (active)
+          setExistingError(
+            "Les adresses déjà utilisées n’ont pas pu être vérifiées.",
+          );
       })
       .finally(() => {
         if (active) setExistingLoading(false);
@@ -1638,20 +1849,39 @@ function CandidateImportModal({
       const name = row.name.trim() || inferredCandidateName(email);
       const project = row.project.trim() || defaultProject.trim();
       const completed = results[row.line];
-      if (completed === "sent") return { row, status: "sent", message: "Invitation envoyée" };
-      if (completed === "failed") return { row, status: "failed", message: "Échec d’envoi" };
-      if (completed === "sending") return { row, status: "sending", message: "Envoi…" };
+      if (completed === "sent")
+        return { row, status: "sent", message: "Invitation envoyée" };
+      if (completed === "failed")
+        return { row, status: "failed", message: "Échec d’envoi" };
+      if (completed === "sending")
+        return { row, status: "sending", message: "Envoi…" };
       if (!candidateEmailPattern.test(email) || email.length > 254)
         return { row, status: "invalid", message: "Adresse e-mail invalide" };
       if (name.length < 2 || name.length > 120)
-        return { row, status: "invalid", message: "Nom trop court ou trop long" };
+        return {
+          row,
+          status: "invalid",
+          message: "Nom trop court ou trop long",
+        };
       if (project.length < 2 || project.length > 200)
-        return { row, status: "invalid", message: "Ajoutez un programme d’accompagnement valide" };
+        return {
+          row,
+          status: "invalid",
+          message: "Ajoutez un programme d’accompagnement valide",
+        };
       if (seen.has(email))
-        return { row, status: "duplicate", message: "Adresse répétée dans le fichier" };
+        return {
+          row,
+          status: "duplicate",
+          message: "Adresse répétée dans le fichier",
+        };
       seen.add(email);
       if (existingEmails.has(email))
-        return { row, status: "duplicate", message: "Compte ou invitation déjà présent" };
+        return {
+          row,
+          status: "duplicate",
+          message: "Compte ou invitation déjà présent",
+        };
       return { row, status: "ready", message: "Prêt à inviter" };
     });
   }, [rows, defaultProject, existingEmails, results]);
@@ -1667,13 +1897,17 @@ function CandidateImportModal({
       setRows(await parseCandidateFile(file));
     } catch (error) {
       setRows([]);
-      setFileError(error instanceof Error ? error.message : "Fichier illisible.");
+      setFileError(
+        error instanceof Error ? error.message : "Fichier illisible.",
+      );
     }
   }
 
   function downloadTemplate() {
     const csv = "\uFEFFNom;E-mail;Programme d’accompagnement\r\n";
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = "modele-import-candidats.csv";
@@ -1682,7 +1916,11 @@ function CandidateImportModal({
   }
 
   async function waitForRateLimit() {
-    for (let remaining = 60; remaining > 0 && !stopRef.current; remaining -= 1) {
+    for (
+      let remaining = 60;
+      remaining > 0 && !stopRef.current;
+      remaining -= 1
+    ) {
       setWaitSeconds(remaining);
       await new Promise((resolve) => window.setTimeout(resolve, 1000));
     }
@@ -1718,7 +1956,8 @@ function CandidateImportModal({
           sent += 1;
           break;
         } catch (error) {
-          const status = (error as { context?: { status?: number } })?.context?.status;
+          const status = (error as { context?: { status?: number } })?.context
+            ?.status;
           if (status === 429 && retry < 3 && !stopRef.current) {
             retry += 1;
             await waitForRateLimit();
@@ -1740,12 +1979,18 @@ function CandidateImportModal({
       try {
         await onComplete();
       } catch {
-        setSummary(`${sent} invitation(s) envoyée(s), mais le tableau admin n’a pas pu être actualisé.`);
+        setSummary(
+          `${sent} invitation(s) envoyée(s), mais le tableau admin n’a pas pu être actualisé.`,
+        );
       }
     }
     setBusy(false);
     setStopRequested(false);
-    setSummary((current) => current || `${sent} invitation(s) envoyée(s) · ${failed} échec(s)${stopRef.current ? " · import arrêté" : ""}.`);
+    setSummary(
+      (current) =>
+        current ||
+        `${sent} invitation(s) envoyée(s) · ${failed} échec(s)${stopRef.current ? " · import arrêté" : ""}.`,
+    );
   }
 
   function requestStop() {
@@ -1768,35 +2013,60 @@ function CandidateImportModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <span className="eyebrow">IMPORT EN LOT</span>
-            <h2 id="candidate-import-title" className="panel-title mt-1">Importer des candidats</h2>
+            <h2 id="candidate-import-title" className="panel-title mt-1">
+              Importer des candidats
+            </h2>
             <p className="mt-2 text-xs leading-5 text-[#89958c]">
-              Chargez un CSV ou un classeur Excel .xlsx. La première feuille doit contenir une colonne e-mail.
+              Chargez un CSV ou un classeur Excel .xlsx. La première feuille
+              doit contenir une colonne e-mail.
             </p>
           </div>
-          <button onClick={onClose} disabled={busy} className="icon-btn" aria-label="Fermer">
+          <button
+            onClick={onClose}
+            disabled={busy}
+            className="icon-btn"
+            aria-label="Fermer"
+          >
             <X size={17} />
           </button>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f5f8f4] p-4 text-xs text-[#718078] dark:bg-white/5">
-          <span><b>Colonnes reconnues :</b> e-mail obligatoire, nom et programme d’accompagnement facultatifs. Jusqu’à 50 lignes par import.</span>
-          <button type="button" onClick={downloadCSVTemplate} className="font-bold text-[#267653]">
+          <span>
+            <b>Colonnes reconnues :</b> e-mail obligatoire, nom et programme
+            d’accompagnement facultatifs. Jusqu’à 50 lignes par import.
+          </span>
+          <button
+            type="button"
+            onClick={downloadCSVTemplate}
+            className="font-bold text-[#267653]"
+          >
             Télécharger le modèle CSV
           </button>
         </div>
 
         <label className="mt-5 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-[#a8b8aa] p-4 text-sm hover:border-[#287b56]">
           <FileSpreadsheet size={20} className="text-[#287b56]" />
-          <span className="flex-1">{rows.length ? `${rows.length} ligne(s) chargée(s)` : "Choisir un fichier CSV ou Excel"}</span>
+          <span className="flex-1">
+            {rows.length
+              ? `${rows.length} ligne(s) chargée(s)`
+              : "Choisir un fichier CSV ou Excel"}
+          </span>
           <input
             type="file"
             accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="sr-only"
             disabled={busy}
-            onChange={(event) => void handleFile(event.currentTarget.files?.[0])}
+            onChange={(event) =>
+              void handleFile(event.currentTarget.files?.[0])
+            }
           />
         </label>
-        {fileError && <p role="alert" className="mt-3 text-xs text-red-600">{fileError}</p>}
+        {fileError && (
+          <p role="alert" className="mt-3 text-xs text-red-600">
+            {fileError}
+          </p>
+        )}
 
         {needsDefaultProject && (
           <label className="field-label mt-5 block">
@@ -1812,27 +2082,55 @@ function CandidateImportModal({
           </label>
         )}
 
-        {existingLoading && <p className="mt-4 text-xs text-[#89958c]">Vérification des comptes et invitations existants…</p>}
-        {existingError && <p role="alert" className="mt-4 text-xs text-red-600">{existingError}</p>}
+        {existingLoading && (
+          <p className="mt-4 text-xs text-[#89958c]">
+            Vérification des comptes et invitations existants…
+          </p>
+        )}
+        {existingError && (
+          <p role="alert" className="mt-4 text-xs text-red-600">
+            {existingError}
+          </p>
+        )}
         {rows.length > 0 && (
           <>
             <div className="mt-4 flex flex-wrap gap-2 text-xs">
               <span className="status-pill">{readyCount} prêt(s)</span>
-              <span className="status-pill">{rowStates.filter((item) => item.status === "duplicate").length} doublon(s)</span>
-              <span className="status-pill">{rowStates.filter((item) => item.status === "invalid").length} invalide(s)</span>
+              <span className="status-pill">
+                {rowStates.filter((item) => item.status === "duplicate").length}{" "}
+                doublon(s)
+              </span>
+              <span className="status-pill">
+                {rowStates.filter((item) => item.status === "invalid").length}{" "}
+                invalide(s)
+              </span>
             </div>
             <div className="mt-3 max-h-56 overflow-auto rounded-xl border border-[#edf0eb] dark:border-white/10">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 bg-[#f8f9f7] dark:bg-[#1f2923]">
-                  <tr><th className="px-3 py-2">Ligne</th><th className="px-3 py-2">Nom</th><th className="px-3 py-2">E-mail</th><th className="px-3 py-2">État</th></tr>
+                  <tr>
+                    <th className="px-3 py-2">Ligne</th>
+                    <th className="px-3 py-2">Nom</th>
+                    <th className="px-3 py-2">E-mail</th>
+                    <th className="px-3 py-2">État</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {rowStates.map(({ row, status, message }) => (
-                    <tr key={row.line} className="border-t border-[#edf0eb] dark:border-white/10">
+                    <tr
+                      key={row.line}
+                      className="border-t border-[#edf0eb] dark:border-white/10"
+                    >
                       <td className="px-3 py-2">{row.line}</td>
-                      <td className="px-3 py-2">{row.name || inferredCandidateName(row.email)}</td>
+                      <td className="px-3 py-2">
+                        {row.name || inferredCandidateName(row.email)}
+                      </td>
                       <td className="px-3 py-2">{row.email}</td>
-                      <td className={`px-3 py-2 ${status === "invalid" || status === "failed" ? "text-red-600" : status === "sent" ? "text-green-700" : "text-[#77847b]"}`}>{message}</td>
+                      <td
+                        className={`px-3 py-2 ${status === "invalid" || status === "failed" ? "text-red-600" : status === "sent" ? "text-green-700" : "text-[#77847b]"}`}
+                      >
+                        {message}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1841,32 +2139,64 @@ function CandidateImportModal({
           </>
         )}
         {waitSeconds > 0 && (
-          <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <p
+            role="status"
+            className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          >
             Limite d’envoi atteinte. Reprise automatique dans {waitSeconds} s…
           </p>
         )}
-        {summary && <p role="status" className="mt-4 rounded-xl bg-[#eef5ef] p-3 text-xs text-[#286343] dark:bg-emerald-950/30 dark:text-emerald-200">{summary}</p>}
+        {summary && (
+          <p
+            role="status"
+            className="mt-4 rounded-xl bg-[#eef5ef] p-3 text-xs text-[#286343] dark:bg-emerald-950/30 dark:text-emerald-200"
+          >
+            {summary}
+          </p>
+        )}
 
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           {busy ? (
-            <button type="button" onClick={requestStop} className="secondary-button">
-              {stopRequested ? "Arrêt demandé…" : "Arrêter après l’envoi en cours"}
+            <button
+              type="button"
+              onClick={requestStop}
+              className="secondary-button"
+            >
+              {stopRequested
+                ? "Arrêt demandé…"
+                : "Arrêter après l’envoi en cours"}
             </button>
           ) : (
-            <button type="button" onClick={onClose} className="secondary-button">Fermer</button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="secondary-button"
+            >
+              Fermer
+            </button>
           )}
           <button
             type="button"
             onClick={() => void startImport()}
-            disabled={busy || existingLoading || Boolean(existingError) || readyCount === 0}
+            disabled={
+              busy ||
+              existingLoading ||
+              Boolean(existingError) ||
+              readyCount === 0
+            }
             className="primary-button"
           >
-            <Send size={15} /> {busy ? `Envoi ${progress.current} / ${progress.total}…` : `Envoyer ${readyCount} invitation(s)`}
+            <Send size={15} />{" "}
+            {busy
+              ? `Envoi ${progress.current} / ${progress.total}…`
+              : `Envoyer ${readyCount} invitation(s)`}
           </button>
         </div>
         {rows.length > 5 && (
           <p className="mt-3 text-right text-[11px] text-[#89958c]">
-            Envoi séquentiel (plafond de la fonction : 5/min). Le quota du fournisseur e-mail peut être plus strict ; un SMTP personnalisé est conseillé pour les lots.
+            Envoi séquentiel (plafond de la fonction : 5/min). Le quota du
+            fournisseur e-mail peut être plus strict ; un SMTP personnalisé est
+            conseillé pour les lots.
           </p>
         )}
       </section>

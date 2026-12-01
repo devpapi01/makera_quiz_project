@@ -74,6 +74,15 @@ Les données démo restent dans le stockage du navigateur. **Ce mode n’est pas
 
 Les liens d’invitation sont envoyés avec Supabase Auth. La fonction ne retourne jamais la clé privée au navigateur, vérifie le rôle admin, valide les champs et refuse les comptes existants. Une invitation est consignée, expire au bout de 24 heures et permet au candidat de choisir son mot de passe. Après activation, l’admin autorise le candidat à commencer le questionnaire.
 
+Pour publier un rapport candidat et l’avertir par e-mail, vérifier un domaine d’envoi chez Resend puis ajouter les secrets à Supabase (jamais dans le frontend ou dans un `VITE_*`) et déployer la fonction :
+
+```powershell
+npx supabase secrets set RESEND_API_KEY=re_xxxxxxxxx MAIL_FROM="Makera Institute <rapports@ton-domaine-verifie.org>" APP_SITE_URL=https://adresse-de-ton-app
+npx supabase functions deploy publish-candidate-report
+```
+
+`MAIL_FROM` doit appartenir au domaine vérifié. La migration ajoute une permission de lecture limitée aux rapports publiés appartenant au candidat connecté. L’e-mail ne contient que le lien vers l’espace sécurisé. Si l’envoi échoue, le rapport reste accessible et l’admin peut relancer l’e-mail depuis la fiche candidat.
+
 ## Données et sécurité
 
 Le schéma PostgreSQL active RLS sur toutes les tables. Un candidat ne peut lire ou modifier que ses propres notes, modèles et passations. L’administration peut lire les dossiers candidats, mais les mots de passe restent gérés par Supabase Auth. Le navigateur ne peut pas attribuer un rôle admin. Le serveur vérifie l’autorisation, l’éligibilité et l’ouverture globale avant l’enregistrement d’une passation. Le score final global est calculé dans PostgreSQL.
