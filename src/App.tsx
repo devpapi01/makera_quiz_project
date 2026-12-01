@@ -402,6 +402,9 @@ export default function App() {
         String(form.get("email")),
         String(form.get("password")),
       );
+      if (!person) {
+        throw new Error("Profil utilisateur introuvable. Contactez l’équipe Makera.");
+      }
       setProfile(person);
       const reportPath =
         person.role === "candidate" && activeReportId
