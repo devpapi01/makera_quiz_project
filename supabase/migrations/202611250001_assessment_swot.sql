@@ -78,15 +78,17 @@ begin
   if jsonb_typeof(submitted_swot) is distinct from 'object' then
     raise exception 'Les quatre rubriques de l’analyse SWOT sont requises.' using errcode = '22023';
   end if;
-  if jsonb_object_length(submitted_swot) <> 4
+  -- CORRIGÉ : jsonb_object_length n'existe pas dans PostgreSQL
+  if (select count(*) from jsonb_object_keys(submitted_swot)) <> 4
     or not (submitted_swot ?& array['strengths','weaknesses','opportunities','threats']) then
     raise exception 'Les quatre rubriques de l’analyse SWOT sont requises.' using errcode = '22023';
   end if;
 
   for swot_section in select key, value from jsonb_each(submitted_swot) loop
+    -- CORRIGÉ : le CASE est entre parenthèses (sinon son THEN coupe la condition du IF)
     if jsonb_typeof(swot_section.value) <> 'array'
-      or case when jsonb_typeof(swot_section.value) = 'array'
-        then jsonb_array_length(swot_section.value) <> 3 else false end then
+      or (case when jsonb_typeof(swot_section.value) = 'array'
+        then jsonb_array_length(swot_section.value) <> 3 else false end) then
       raise exception 'Chaque rubrique SWOT doit contenir trois champs.' using errcode = '22023';
     end if;
     if exists(

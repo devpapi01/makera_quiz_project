@@ -34,8 +34,9 @@ begin
     or char_length(p_action_plan::text) > 50000
     or jsonb_typeof(p_action_plan->'aspects') is distinct from 'object'
     or jsonb_typeof(p_action_plan->'globalActions') is distinct from 'array'
-    or case when jsonb_typeof(p_action_plan->'globalActions') = 'array'
-      then jsonb_array_length(p_action_plan->'globalActions') > 80 else false end
+    -- CORRIGÉ : le CASE est entre parenthèses (sinon son THEN coupe la condition du IF)
+    or (case when jsonb_typeof(p_action_plan->'globalActions') = 'array'
+      then jsonb_array_length(p_action_plan->'globalActions') > 80 else false end)
     or char_length(coalesce(p_action_plan->>'coachName', '')) > 120
     or char_length(coalesce(p_action_plan->>'reassessmentDate', '')) > 10
   then

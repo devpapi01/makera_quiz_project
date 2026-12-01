@@ -38,6 +38,9 @@ export type CandidateAssessment = {
   completed_at: string | null;
   admin_feedback: string | null;
   action_plan: AssessmentActionPlan;
+  published_at?: string | null;
+  notification_sent_at?: string | null;
+  has_action_plan?: boolean;
 };
 export type PlanAction = {
   id: string;
@@ -462,7 +465,10 @@ export async function readCandidateDetails(
                 : null,
             admin_feedback:
               localStorage.getItem(`makera.demo.feedback.${stored.id}`) ?? null,
-            action_plan: stored.action_plan ?? emptyAssessmentActionPlan(),
+            action_plan: JSON.parse(localStorage.getItem(`makera.demo.action-plan.${stored.id}`) || "null") ?? stored.action_plan ?? emptyAssessmentActionPlan(),
+            published_at: localStorage.getItem(`makera.demo.report-published.${stored.id}`) ? new Date().toISOString() : null,
+            notification_sent_at: null,
+            has_action_plan: Boolean(localStorage.getItem(`makera.demo.action-plan.${stored.id}`) || stored.action_plan),
           },
         ]
       : [];
@@ -491,19 +497,54 @@ export async function readCandidateDetails(
   if (assessmentIds.length) {
     const { data: plans, error: planError } = await supabase
       .from("assessment_action_plans")
-      .select("assessment_id,action_plan")
+      .select("assessment_id,action_plan,published_at,notification_sent_at")
       .in("assessment_id", assessmentIds);
     if (planError) throw planError;
-    for (const item of plans || [])
+    const planMeta = new Map<string, { published_at: string | null; notification_sent_at: string | null }>();
+    for (const item of plans || []) {
       actionPlanByAssessment.set(item.assessment_id, item.action_plan as AssessmentActionPlan);
+      planMeta.set(item.assessment_id, { published_at: item.published_at, notification_sent_at: item.notification_sent_at });
+    }
+    return {
+      profile: profile as Profile,
+      attempts: (attempts || []).map((item) => ({
+        ...item,
+        action_plan: actionPlanByAssessment.get(item.id) ?? emptyAssessmentActionPlan(),
+        ...planMeta.get(item.id),
+        has_action_plan: actionPlanByAssessment.has(item.id),
+      })) as CandidateAssessment[],
+    };
   }
-  return {
-    profile: profile as Profile,
-    attempts: (attempts || []).map((item) => ({
-      ...item,
-      action_plan: actionPlanByAssessment.get(item.id) ?? emptyAssessmentActionPlan(),
-    })) as CandidateAssessment[],
-  };
+  return { profile: profile as Profile, attempts: (attempts || []).map((item) => ({ ...item, action_plan: actionPlanByAssessment.get(item.id) ?? emptyAssessmentActionPlan(), has_action_plan: actionPlanByAssessment.has(item.id) })) as CandidateAssessment[] };
+}
+
+export async function readPublishedCandidateReport(assessmentId: string, candidateId: string): Promise<CandidateDetails | null> {
+  if (!supabase) {
+    const details = await readCandidateDetails(candidateId);
+    const attempt = details.attempts.find((item) => item.id === assessmentId);
+    return attempt ? { profile: details.profile, attempts: [attempt] } : null;
+  }
+  const [{ data: profile, error: profileError }, { data: attempt, error: attemptError }, { data: plan, error: planError }] = await Promise.all([
+    supabase.from("profiles").select("id,name,email,role,project,authorized,eligible_at").eq("id", candidateId).eq("role", "candidate").single(),
+    supabase.from("assessments").select("id,status,responses,reflections,swot,result,started_at,completed_at,admin_feedback").eq("id", assessmentId).eq("owner_id", candidateId).eq("status", "completed").maybeSingle(),
+    supabase.from("assessment_action_plans").select("assessment_id,action_plan,published_at,notification_sent_at").eq("assessment_id", assessmentId).not("published_at", "is", null).maybeSingle(),
+  ]);
+  if (profileError) throw profileError;
+  if (attemptError) throw attemptError;
+  if (planError) throw planError;
+  if (!attempt || !plan) return null;
+  return { profile: profile as Profile, attempts: [{ ...attempt, action_plan: plan.action_plan as AssessmentActionPlan, published_at: plan.published_at, notification_sent_at: plan.notification_sent_at, has_action_plan: true } as CandidateAssessment] };
+}
+
+export async function publishCandidateReport(assessmentId: string, forceNotification = false): Promise<{ notified: boolean; alreadyNotified?: boolean; error?: string }> {
+  if (!supabase) {
+    localStorage.setItem(`makera.demo.report-published.${assessmentId}`, "true");
+    return { notified: false };
+  }
+  const { data, error } = await supabase.functions.invoke("publish-candidate-report", { body: { assessmentId, forceNotification } });
+  if (error) throw error;
+  if (!data?.published) throw new Error(data?.error || "Le rapport n’a pas pu être publié.");
+  return { notified: Boolean(data.notified), alreadyNotified: Boolean(data.alreadyNotified), error: data.error };
 }
 export async function saveCandidateEligibility(
   candidateId: string,

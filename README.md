@@ -50,7 +50,7 @@ Les données démo restent dans le stockage du navigateur. **Ce mode n’est pas
 ## Raccordement Supabase
 
 1. Créer un projet Supabase et définir `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` dans un fichier `.env.local` copié depuis `.env.example`. `VITE_SENTRY_DSN` est optionnel en local et ne remplace pas les deux variables Supabase. Les clés côté navigateur sont publiques/publishable ; ne jamais y mettre la clé `service_role`.
-2. Appliquer les migrations de `supabase/migrations` dans l’ordre chronologique avec Supabase CLI (`npx supabase db push`) ou en exécutant chaque fichier une seule fois dans le SQL Editor Supabase. La migration `202611260001_candidate_action_plans.sql` crée le stockage des plans d’action réservé aux admins.
+2. Appliquer les migrations de `supabase/migrations` dans l’ordre chronologique à la base Supabase connectée avec `npx supabase db push --remote`. Cette option cible le projet distant; sans `--remote`, la CLI peut tenter de joindre la base locale Docker sur `127.0.0.1:54322`. La migration `202611260001_candidate_action_plans.sql` crée le stockage des plans d’action réservé aux admins.
 3. Dans **Authentication → URL Configuration**, définir l’URL du site puis autoriser les redirections `https://adresse-de-ton-app/invite/accept` et, en développement, `http://localhost:5173/invite/accept`. Dans les réglages Auth, désactiver l’inscription publique et configurer le service d’e-mail. Régler l’expiration des liens d’invitation sur 24 heures et adapter le modèle d’e-mail d’invitation à l’URL `/invite/accept`. Le bouton « Mot de passe oublié ? » est déjà intégré ; il utilise cette même route de retour pour permettre au candidat de définir son nouveau mot de passe.
 4. Créer le premier utilisateur admin dans Authentication avec ta véritable adresse e-mail. La migration laisse les comptes créés hors invitation sans profil ; dans le SQL Editor, promouvoir précisément ce compte :
 
@@ -67,12 +67,21 @@ Les données démo restent dans le stockage du navigateur. **Ce mode n’est pas
 
    ```powershell
    npx supabase link --project-ref TON_PROJECT_REF
-   npx supabase db push
+   npx supabase db push --remote
    npx supabase functions deploy create-invitation
    npx supabase secrets set APP_SITE_URL=https://adresse-de-ton-app
    ```
 
 Les liens d’invitation sont envoyés avec Supabase Auth. La fonction ne retourne jamais la clé privée au navigateur, vérifie le rôle admin, valide les champs et refuse les comptes existants. Une invitation est consignée, expire au bout de 24 heures et permet au candidat de choisir son mot de passe. Après activation, l’admin autorise le candidat à commencer le questionnaire.
+
+Pour publier un rapport candidat et l’avertir par e-mail, vérifier un domaine d’envoi chez Resend puis ajouter les secrets à Supabase (jamais dans le frontend ou dans un `VITE_*`) et déployer la fonction :
+
+```powershell
+npx supabase secrets set RESEND_API_KEY=re_xxxxxxxxx MAIL_FROM="Makera Institute <rapports@ton-domaine-verifie.org>" APP_SITE_URL=https://adresse-de-ton-app
+npx supabase functions deploy publish-candidate-report
+```
+
+`MAIL_FROM` doit appartenir au domaine vérifié. La migration ajoute une permission de lecture limitée aux rapports publiés appartenant au candidat connecté. L’e-mail ne contient que le lien vers l’espace sécurisé. Si l’envoi échoue, le rapport reste accessible et l’admin peut relancer l’e-mail depuis la fiche candidat.
 
 ## Données et sécurité
 
@@ -95,7 +104,7 @@ Les tests unitaires couvrent le nombre de questions, l’absence de score incomp
 - La liste admin charge 25 candidats par page et ne récupère les passations que pour la page affichée. Une fonction SQL admin renvoie les compteurs globaux et le dernier bilan de ces 25 profils, sans transférer l’historique complet des passations au navigateur.
 - Les notes sont explicitement filtrées par propriétaire en plus de la RLS.
 - La fiche détaillée du candidat est chargée à la demande afin de ne pas l’inclure dans le premier téléchargement.
-- La migration `202611250002_performance_indexes.sql` ajoute les index des parcours admin et des compteurs de passations. `npx supabase db push` applique les migrations restantes.
+- La migration `202611250002_performance_indexes.sql` ajoute les index des parcours admin et des compteurs de passations. `npx supabase db push --remote` applique les migrations restantes sur le projet lié.
 - GitHub Actions exécute `npm ci`, le contrôle TypeScript, les tests unitaires et le build sur chaque push et pull request.
 - Depuis l’espace admin, export CSV de toute la liste et import CSV/XLSX avec aperçu, validation et détection des comptes ou invitations existants. L’import réutilise `create-invitation` et respecte sa limite de 5 invitations par minute ; si cette fonction retourne une réponse 429, l’interface attend puis réessaie. Un refus du fournisseur e-mail apparaît comme un échec de ligne et nécessite la configuration SMTP/quotas dans Supabase.
 
