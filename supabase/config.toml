@@ -1,0 +1,7 @@
+project_id = "aheulukofwbvitmivmko"
+
+[functions.create-invitation]
+verify_jwt = true
+
+[functions.publish-candidate-report]
+verify_jwt = true
