@@ -3,7 +3,7 @@
   "functions": {
     "create-invitation": {
       "hasChanged": false,
-      "hash": "3eded33501c4f2e3619f74540b5d7fca0a1230895ea9c27a5b86df7764a0595d"
+      "hash": "ff4962827a3cd51800abc3c0d73e8177a5fecb14327d675aaf60f73e6038942e"
     },
     "publish-candidate-report": {
       "hasChanged": false,

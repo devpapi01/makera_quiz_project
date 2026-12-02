@@ -140,3 +140,4 @@ Deno.serve(async (request) => {
   }
   return Response.json({ expiresAt }, { headers: cors });
 });
+
