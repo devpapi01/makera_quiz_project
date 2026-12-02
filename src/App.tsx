@@ -68,6 +68,7 @@ import {
   type Profile,
 } from "./lib/backend";
 import { emptyAnswers, scoreAssessment, type Answers } from "./lib/assessment";
+import { toFrenchError } from "./lib/errors";
 import {
   candidateIdFromPath,
   isKnownPath,
@@ -447,11 +448,7 @@ export default function App() {
       );
       navigateTo(reportPath);
     } catch (err) {
-      setLoginError(
-        err instanceof Error
-          ? err.message
-          : "Connexion impossible. Vérifiez vos identifiants.",
-      );
+      setLoginError(toFrenchError(err));
     } finally {
       setLoginBusy(false);
     }
@@ -779,9 +776,7 @@ export default function App() {
               setLoginError("");
               void signInWithGoogle().catch((err) =>
                 setLoginError(
-                  err instanceof Error
-                    ? err.message
-                    : "La connexion Google a échoué.",
+                  toFrenchError(err),
                 ),
               );
             }}
@@ -1383,11 +1378,7 @@ function Login({
         "Si un compte existe pour cette adresse, un lien de récupération va être envoyé.",
       );
     } catch (err) {
-      setResetError(
-        err instanceof Error
-          ? err.message
-          : "La récupération du mot de passe est indisponible.",
-      );
+      setResetError(toFrenchError(err));
     } finally {
       setResetBusy(false);
     }
@@ -1674,11 +1665,7 @@ function PasswordSetup({
     try {
       await onComplete(password);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Impossible d’activer ce compte. Vérifiez votre lien d’invitation.",
-      );
+      setError(toFrenchError(err));
     } finally {
       setBusy(false);
     }
@@ -1793,7 +1780,7 @@ function InviteModal({
     try {
       await onInvite(candidate);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invitation impossible.");
+      setError(toFrenchError(err));
     } finally {
       setBusy(false);
     }

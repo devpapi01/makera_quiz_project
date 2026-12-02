@@ -17,6 +17,7 @@ import type {
 } from "./lib/backend";
 import { emptyAssessmentActionPlan } from "./lib/backend";
 import { scoreAssessment, type Answers } from "./lib/assessment";
+import { toFrenchError } from "./lib/errors";
 import { aspects, pillars, scale, swotSections } from "./lib/assessment-data";
 
 type Props = {
@@ -124,11 +125,7 @@ export default function CandidateDetail({
     try {
       await onSaveFeedback(feedbackAttempt.id, feedback);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Le retour n’a pas pu être enregistré.",
-      );
+      setError(toFrenchError(cause));
     } finally {
       setSaving(false);
     }
@@ -141,11 +138,7 @@ export default function CandidateDetail({
     try {
       await onSaveEligibility(details.profile.id, eligibility || null);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "La date d’éligibilité n’a pas pu être enregistrée.",
-      );
+      setError(toFrenchError(cause));
     } finally {
       setSavingEligibility(false);
     }
@@ -158,11 +151,7 @@ export default function CandidateDetail({
     try {
       await onSaveActionPlan(attempt.id, actionPlan);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Le plan d’action n’a pas pu être enregistré.",
-      );
+      setError(toFrenchError(cause));
     } finally {
       setSavingPlan(false);
     }
@@ -175,11 +164,7 @@ export default function CandidateDetail({
     try {
       await onPublishReport(attempt.id, forceNotification);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Le rapport n’a pas pu être publié.",
-      );
+      setError(toFrenchError(cause));
     } finally {
       setPublishing(false);
     }
