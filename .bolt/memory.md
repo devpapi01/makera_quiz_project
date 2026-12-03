@@ -8,13 +8,14 @@
 
 ## Brand personality & voice
 
-- UI copy is in French.
+- UI copy is in French, including transactional emails (invitation emails should read e.g. "Bienvenue sur Makera Quiz… Commencer").
 
 ## Visual design & UX direction
 
 - Login screen includes a "Mot de passe oublié ?" (forgot password) flow.
 - Admin space is distinct from the candidate-facing questionnaire area.
 - Admin area has a "Candidats" menu with an invitation flow (email input, name, project fields).
+- Branding cues observed: green accent (#267653), rounded buttons, "Makera Institute" signature in emails.
 
 ## Decisions, constraints & rationale
 
@@ -27,6 +28,7 @@
 - **Candidate invitations**: sent via a deployed Supabase Edge Function; site URL is configured in Edge Functions → Secrets. Invitation links point to `https://makera-quiz.bolt.host/invite/accept...`; old/wrong domains in links indicate a stale site-URL secret.
 - Candidates set a password via the invite link, land in the candidate questionnaire area (never admin), and can later sign in with "Continuer avec Google" using the same email.
 - **Email sending**: built-in Supabase auth email has low hourly limits on the free tier; plan is to switch to a real SMTP or Resend (already used for the published-report email). Resend migration pending API key from user.
+- **Invite email template**: customized in Supabase Dashboard → Authentication → Emails → Templates → "Invite user" (French copy with `{{ .ConfirmationURL }}` link). Template edits live in Supabase, not in code.
 - Invitation endpoint requires an authenticated admin session; testing must be done in the browser by the user (logs visible in Supabase → Logs → invitation function).
 
 ## Open questions & assumptions
