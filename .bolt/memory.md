@@ -8,11 +8,11 @@
 
 ## Brand personality & voice
 
-- UI copy is in French, including transactional emails (invitation emails should read e.g. "Bienvenue sur Makera Quiz… Commencer").
+- UI copy is in French, including transactional emails (invitation emails read e.g. "Bienvenue sur Makera Quiz… Commencer").
 
 ## Visual design & UX direction
 
-- Login screen includes a "Mot de passe oublié ?" (forgot password) flow.
+- Login screen includes a "Mot de passe oublié ?" flow.
 - Admin space is distinct from the candidate-facing questionnaire area.
 - Admin area has a "Candidats" menu with an invitation flow (email input, name, project fields).
 - Branding cues observed: green accent (#267653), rounded buttons, "Makera Institute" signature in emails.
@@ -25,6 +25,7 @@
 - **Profiles table**: contains `authorized` (boolean) and role fields; admin profiles auto-set to `authorized = true`.
 - Admin accounts are seeded via direct insert into `auth.users` with bcrypt-hashed password; `confirmed_at` is a generated column (must not be set manually).
 - Recommended: admin passwords ≥ 10 characters for production; current seed password is short and should be rotated.
+- **Authorization lifecycle (inverted per user request, applied via DB migration)**: invited candidates are `authorized = true` immediately after accepting the invite; on questionnaire submission they are automatically suspended (can see results but cannot start a new attempt); the admin can re-authorize for a new attempt from the candidate list. Applies to all future candidates via DB logic; pre-existing candidates keep their current state (admin can manually re-authorize).
 - **Candidate invitations**: sent via a deployed Supabase Edge Function; site URL is configured in Edge Functions → Secrets. Invitation links point to `https://makera-quiz.bolt.host/invite/accept...`; old/wrong domains in links indicate a stale site-URL secret.
 - Candidates set a password via the invite link, land in the candidate questionnaire area (never admin), and can later sign in with "Continuer avec Google" using the same email.
 - **Email sending**: built-in Supabase auth email has low hourly limits on the free tier. Since mid-2026, Supabase blocks email template customization on free projects **only when using the built-in mail server**; adding a custom SMTP unlocks templates without a paid plan.
@@ -36,7 +37,8 @@
 ## Open questions & assumptions
 
 - User must create the Resend account and provide the API key; then decide between SMTP option (dashboard setup) vs Edge Function sending (code change).
+- Whether candidate invitation emails actually send (user test pending) after SMTP switch.
+- Whether the automated suspend-on-submission behavior works end-to-end (user test pending: invite → pass quiz → submit → status "Accès suspendu").
 - Exact non-admin roles and their permissions are not yet documented.
 - Whether the questionnaire is a single global instance or per-candidate is unconfirmed.
 - Frontend routing structure and admin dashboard component inventory are not yet fully inferred.
-- Whether candidate invitation emails actually send (user test pending) after SMTP switch.
